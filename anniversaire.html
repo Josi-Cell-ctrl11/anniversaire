@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>// ACCESS GRANTED //</title>
+<style>
+  /* ============================================================
+     >>> CHANGE LE PSEUDO ICI  ->  cherche "PSEUDO" dans le JS <<<
+     ============================================================ */
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    height: 100%;
+    background: #000;
+    overflow: hidden;
+    font-family: "Courier New", Courier, monospace;
+    cursor: default;
+  }
+
+  /* --- Le "tube" cathodique qui contient toute la scene --- */
+  #screen {
+    position: fixed;
+    inset: 0;
+    background: #000;
+    transform-origin: center center;
+  }
+
+  /* Effet CRT : lignes de balayage + vignette */
+  #scanlines {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 50;
+    background: repeating-linear-gradient(
+      to bottom,
+      rgba(0,0,0,0) 0px,
+      rgba(0,0,0,0) 2px,
+      rgba(0,0,0,0.25) 3px,
+      rgba(0,0,0,0.25) 4px
+    );
+    mix-blend-mode: multiply;
+  }
+  #vignette {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 49;
+    box-shadow: inset 0 0 200px 40px rgba(0,0,0,0.9);
+  }
+
+  canvas { display: block; position: fixed; inset: 0; }
+  #celebration { z-index: 28; pointer-events: none; }
+
+  /* Interface de surveillance autour de la scene */
+  .hud {
+    position: fixed;
+    inset: 22px;
+    z-index: 55;
+    pointer-events: none;
+    color: rgba(55,255,156,0.7);
+    font-size: 11px;
+    letter-spacing: 2px;
+  }
+  .hud::before, .hud::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 1px solid rgba(0,255,95,0.16);
+    clip-path: polygon(0 0, 72px 0, 72px 1px, 1px 1px, 1px 72px, 0 72px, 0 0,
+      100% 0, calc(100% - 72px) 0, calc(100% - 72px) 1px, calc(100% - 1px) 1px, calc(100% - 1px) 72px, 100% 72px);
+  }
+  .hud::after { transform: rotate(180deg); }
+  .hud-status { position: absolute; top: 10px; left: 14px; }
+  .hud-clock { position: absolute; right: 14px; bottom: 10px; }
+  .hud-dot { color: #00ff5f; animation: caretBlink 1s steps(2,start) infinite; }
+
+  /* --- Terminal d'intro (les commandes qui se tapent) --- */
+  #terminal {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background: #000;
+    color: #00ff5f;
+    padding: 4vh 4vw;
+    font-size: clamp(12px, 1.7vw, 17px);
+    line-height: 1.5;
+    text-shadow: 0 0 6px #00b34a;
+    overflow: hidden;
+    transition: opacity 0.6s ease;
+  }
+  #terminal .line { white-space: pre-wrap; word-break: break-word; }
+  #terminal .prompt { color: #37ff9c; }
+  #terminal .ok  { color: #eaffef; text-shadow: 0 0 10px #00ff5f; }
+  #terminal .warn { color: #ffd23f; text-shadow: 0 0 8px #ffab00; }
+  #terminal .err  { color: #ff4d4d; text-shadow: 0 0 8px #ff0000; }
+  #terminal .caret {
+    display: inline-block;
+    width: 0.6em; height: 1.05em;
+    background: #00ff5f;
+    box-shadow: 0 0 8px #00ff5f;
+    vertical-align: text-bottom;
+    animation: caretBlink 1s steps(2, start) infinite;
+  }
+  @keyframes caretBlink { to { opacity: 0; } }
+
+  /* --- Loader central (avant ACCESS GRANTED) --- */
+  #loader {
+    position: fixed;
+    inset: 0;
+    z-index: 45;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0,0,0,0.85);
+    color: #00ff5f;
+    font-family: "Courier New", Courier, monospace;
+  }
+  #loader.show { display: flex; }
+  .loader-label {
+    font-size: clamp(13px, 2vw, 20px);
+    letter-spacing: 5px;
+    margin-bottom: 22px;
+    text-shadow: 0 0 10px #00ff5f;
+    animation: caretBlink 1.1s steps(2, start) infinite;
+  }
+  .loader-bar {
+    width: min(60vw, 460px);
+    height: 18px;
+    border: 1px solid #00ff5f;
+    box-shadow: 0 0 12px #00b34a, inset 0 0 8px rgba(0,255,95,0.3);
+    padding: 2px;
+    background: rgba(0, 40, 15, 0.4);
+  }
+  .loader-fill {
+    height: 100%;
+    width: 0%;
+    background: repeating-linear-gradient(
+      45deg, #00ff5f 0, #00ff5f 8px, #00b34a 8px, #00b34a 16px
+    );
+    box-shadow: 0 0 12px #00ff5f;
+    transition: width 0.15s linear;
+  }
+  .loader-pct {
+    margin-top: 16px;
+    font-size: clamp(14px, 2.4vw, 24px);
+    letter-spacing: 3px;
+    text-shadow: 0 0 12px #00ff5f;
+  }
+
+  /* --- Message Joyeux anniversaire --- */
+  #birthday {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 30;
+    opacity: 0;
+    text-align: center;
+    color: #00ff5f;
+    text-shadow: 0 0 8px #00ff5f, 0 0 20px #00b34a;
+    transition: opacity 0.8s ease;
+  }
+  #birthday::before {
+    content: "";
+    position: absolute;
+    width: min(84vw, 980px); height: min(58vh, 510px);
+    border-block: 1px solid rgba(55,255,156,.38);
+    background: linear-gradient(90deg, transparent, rgba(0,255,95,.045), transparent);
+    box-shadow: 0 0 70px rgba(0,255,95,.08);
+    z-index: -1;
+  }
+  #birthday .top {
+    font-size: clamp(14px, 2.5vw, 22px);
+    letter-spacing: 4px;
+    color: #37ff9c;
+    margin-bottom: 18px;
+    opacity: 0.85;
+  }
+  #birthday .main {
+    font-size: clamp(30px, 7vw, 90px);
+    font-weight: bold;
+    letter-spacing: 3px;
+    line-height: 1.1;
+  }
+  #birthday .pseudo {
+    color: #eaffef;
+    text-shadow: 0 0 12px #00ff5f, 0 0 30px #00ff5f;
+  }
+  #birthday .date {
+    margin-top: 20px;
+    font-size: clamp(16px, 3vw, 34px);
+    font-weight: bold;
+    letter-spacing: 6px;
+    color: #ffd23f;
+    text-shadow: 0 0 12px #ffab00, 0 0 26px #ff8c00;
+  }
+  #birthday .sub {
+    margin-top: 26px;
+    font-size: clamp(12px, 2vw, 18px);
+    color: #1dff88;
+    letter-spacing: 2px;
+    opacity: 0.8;
+  }
+  #birthday .wish {
+    margin-top: 18px;
+    max-width: min(78vw, 680px);
+    color: #eaffef;
+    font-size: clamp(13px, 1.8vw, 17px);
+    line-height: 1.6;
+    letter-spacing: 1px;
+    text-shadow: 0 0 10px rgba(0,255,95,.65);
+  }
+  #birthday.reveal .main { animation: messageIn .85s cubic-bezier(.2,.8,.2,1) both; }
+  #birthday.reveal .date { animation: messageIn .85s .2s cubic-bezier(.2,.8,.2,1) both; }
+  @keyframes messageIn { from { opacity: 0; transform: translateY(18px) scale(.96); filter: blur(5px); } }
+  .blink { animation: blink 1s steps(2, start) infinite; }
+  @keyframes blink { to { visibility: hidden; } }
+
+  /* --- ACCESS GRANTED en grand au centre (apres le loader) --- */
+  #granted {
+    position: fixed;
+    inset: 0;
+    z-index: 46;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: #000;
+  }
+  #granted.show { display: flex; }
+  #granted span {
+    font-family: "Courier New", Courier, monospace;
+    font-weight: bold;
+    font-size: clamp(30px, 9vw, 120px);
+    letter-spacing: 6px;
+    color: #00ff5f;
+    text-shadow: 0 0 16px #00ff5f, 0 0 40px #00b34a, 0 0 80px #00ff5f;
+    text-align: center;
+    animation: grantedPulse 0.45s steps(2, start) 3, grantedZoom 0.5s ease-out;
+  }
+  @keyframes grantedPulse { 50% { opacity: 0.25; } }
+  @keyframes grantedZoom {
+    0%   { transform: scale(0.6); opacity: 0; }
+    100% { transform: scale(1);   opacity: 1; }
+  }
+
+  /* --- Masque Anonymous en ASCII binaire --- */
+  #mask {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 25;
+    opacity: 0;
+    transition: opacity 1s ease;
+  }
+  #mask pre {
+    font-size: clamp(16px, 4.6vw, 48px);
+    line-height: 0.9;
+    color: #00ff5f;
+    text-shadow: 0 0 8px #00ff5f, 0 0 22px #00b34a;
+    white-space: pre;
+    letter-spacing: 0;
+    margin: 0;
+    font-family: "Courier New", Courier, monospace;
+    transform: scaleX(0.72);
+    transform-origin: center center;
+  }
+  .mask-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .mask-label {
+    margin-top: 26px;
+    font-family: "Courier New", Courier, monospace;
+    font-weight: bold;
+    font-size: clamp(20px, 5vw, 54px);
+    letter-spacing: 4px;
+    color: #37ff9c;
+    text-shadow: 0 0 14px #00ff5f, 0 0 30px #00b34a;
+    transform: rotate(-4deg);
+  }
+
+  /* --- Effet extinction TV --- */
+  #screen.tv-off {
+    animation: tvOff 0.9s cubic-bezier(0.6, 0, 0.9, 1) forwards;
+  }
+  @keyframes tvOff {
+    0%   { transform: scale(1, 1);        filter: brightness(1); }
+    55%  { transform: scale(1.15, 0.006); filter: brightness(3); }
+    75%  { transform: scale(0.35, 0.006); filter: brightness(6); }
+    100% { transform: scale(0.0, 0.0);    filter: brightness(30); }
+  }
+  /* Le point blanc final au centre */
+  #dot {
+    position: fixed;
+    top: 50%; left: 50%;
+    width: 6px; height: 6px;
+    margin: -3px 0 0 -3px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 0 12px 4px #fff;
+    opacity: 0;
+    z-index: 60;
+  }
+  #dot.show { animation: dotOff 0.5s ease-out 0.85s forwards; }
+  @keyframes dotOff {
+    0%   { opacity: 1; transform: scale(1); }
+    100% { opacity: 0; transform: scale(0); }
+  }
+  @media (max-width: 600px) {
+    .hud { inset: 10px; }
+    #birthday { padding: 28px; }
+    #birthday .main { letter-spacing: 1px; }
+    #birthday .date { letter-spacing: 3px; }
+    #birthday .sub { max-width: 90vw; line-height: 1.6; }
+    .mask-label { margin-top: 14px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+  }
+</style>
+</head>
+<body>
+
+  <div id="screen">
+    <canvas id="matrix"></canvas>
+    <canvas id="celebration"></canvas>
+
+    <div id="terminal"></div>
+
+    <div id="loader">
+      <div class="loader-label">DECRYPTING PAYLOAD</div>
+      <div class="loader-bar"><div class="loader-fill" id="loaderFill"></div></div>
+      <div class="loader-pct" id="loaderPct">0%</div>
+    </div>
+
+    <div id="birthday">
+      <div class="top">[ SYSTEM MESSAGE — DECRYPTED ]</div>
+      <div class="main">JOYEUX ANNIVERSAIRE<br><span class="pseudo" id="pseudoName">h4ck3r</span></div>
+      <div class="date" id="dateLine">// 17 JUILLET //</div>
+      <div class="wish">Que cette nouvelle version de toi soit plus audacieuse, plus brillante et impossible a compromettre.</div>
+      <div class="sub">root@birthday:~# celebrate --user <span id="pseudoSub">h4ck3r</span> <span class="blink">_</span></div>
+    </div>
+
+    <div id="granted"><span>ACCESS GRANTED</span></div>
+
+    <div id="mask">
+      <div class="mask-wrap">
+        <pre id="maskArt"></pre>
+        <div class="mask-label">ETHICAL HACKER</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="dot"></div>
+  <div class="hud" aria-hidden="true">
+    <div class="hud-status"><span class="hud-dot">●</span> SECURE CHANNEL</div>
+    <div class="hud-clock" id="hudClock">00:00:00 // ENCRYPTED</div>
+  </div>
+  <div id="vignette"></div>
+  <div id="scanlines"></div>
+
+<script>
+/* ============================================================
+   >>> ICI : mets le pseudo du pentester <<<
+   ============================================================ */
+const PSEUDO = "Josi_hack😈";
+
+/* --- reglages timing (en millisecondes) --- */
+const T_CODE_ONLY   = 4500;  // duree de la matrix seule (apres le terminal)
+const T_BIRTHDAY    = 5000;  // duree du "Joyeux anniversaire"
+const T_MASK        = 4500;  // duree du masque anonymous
+/* --- vitesse de frappe du terminal --- */
+const TYPE_SPEED    = 22;    // ms par caractere (plus petit = plus rapide)
+const LINE_PAUSE    = 350;   // pause apres une ligne tapee
+/* ------------------------------------------ */
+
+document.getElementById("pseudoName").textContent = PSEUDO;
+document.getElementById("pseudoSub").textContent  = PSEUDO;
+
+/* =========================================================
+   1) PLUIE MATRIX AVEC EFFET TUNNEL 3D
+   ========================================================= */
+const canvas = document.getElementById("matrix");
+const ctx = canvas.getContext("2d");
+const celebration = document.getElementById("celebration");
+const celebrationCtx = celebration.getContext("2d");
+let W, H, columns, drops, fontSize;
+
+const glyphs = "01".split("");
+
+function resize() {
+  W = canvas.width  = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  celebration.width = W;
+  celebration.height = H;
+  fontSize = Math.max(12, Math.floor(W / 90));
+  columns = Math.floor(W / fontSize);
+  drops = new Array(columns).fill(0).map(() => Math.random() * -H);
+}
+window.addEventListener("resize", resize);
+resize();
+
+function drawMatrix() {
+  // trainee : leger voile noir pour l'effet de fondu
+  ctx.fillStyle = "rgba(0, 0, 0, 0.08)";
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.font = fontSize + "px monospace";
+
+  for (let i = 0; i < columns; i++) {
+    const x = i * fontSize;
+    const y = drops[i];
+
+    // effet "tunnel 3D" : plus la colonne est proche du centre, plus elle est claire/rapide
+    const distFromCenter = Math.abs(x - W / 2) / (W / 2); // 0 au centre, 1 aux bords
+    const depth = 1 - distFromCenter;                     // 1 centre, 0 bords
+
+    const ch = glyphs[Math.floor(Math.random() * glyphs.length)];
+
+    // tete de colonne plus lumineuse (blanc/vert)
+    ctx.fillStyle = "rgba(200,255,220," + (0.5 + depth * 0.5) + ")";
+    ctx.fillText(ch, x, y);
+
+    // corps vert
+    ctx.fillStyle = "rgba(0,255,95," + (0.15 + depth * 0.55) + ")";
+    ctx.fillText(glyphs[Math.floor(Math.random() * glyphs.length)], x, y - fontSize);
+
+    drops[i] += fontSize * (0.35 + depth * 0.65); // colonnes centrales tombent plus vite = profondeur
+
+    if (drops[i] > H && Math.random() > 0.975) {
+      drops[i] = Math.random() * -100;
+    }
+  }
+}
+
+let matrixRunning = false;   // demarre seulement apres l'intro terminal
+let celebrating = false;
+const sparks = Array.from({ length: 90 }, () => ({
+  x: Math.random(), y: Math.random(), size: 1 + Math.random() * 3,
+  speed: .15 + Math.random() * .45, drift: (Math.random() - .5) * .25,
+  color: Math.random() > .22 ? "#00ff5f" : "#ffd23f"
+}));
+let rockets = [];
+let fireworkBursts = [];
+let lastFirework = 0;
+const fireworkColors = ["#00ff5f", "#ffd23f", "#ff4d8d", "#5de8ff", "#ffffff"];
+
+function launchFirework() {
+  const x = W * (.12 + Math.random() * .76);
+  rockets.push({
+    x, y: H + 10, previousY: H + 10,
+    targetY: H * (.12 + Math.random() * .32),
+    speed: 8 + Math.random() * 3,
+    color: fireworkColors[Math.floor(Math.random() * fireworkColors.length)]
+  });
+}
+
+function explodeFirework(rocket) {
+  const count = W < 600 ? 40 : 64;
+  for (let i = 0; i < count; i++) {
+    const angle = Math.PI * 2 * i / count + Math.random() * .12;
+    const speed = 1.6 + Math.random() * 4.2;
+    fireworkBursts.push({
+      x: rocket.x, y: rocket.y, px: rocket.x, py: rocket.y,
+      vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
+      alpha: 1, decay: .012 + Math.random() * .012, color: rocket.color
+    });
+  }
+}
+
+function drawCelebration(now) {
+  celebrationCtx.clearRect(0, 0, W, H);
+  if (!celebrating) return;
+  sparks.forEach(spark => {
+    spark.y += spark.speed / 100;
+    spark.x += spark.drift / 1000;
+    if (spark.y > 1) { spark.y = -.03; spark.x = Math.random(); }
+    celebrationCtx.fillStyle = spark.color;
+    celebrationCtx.shadowColor = spark.color;
+    celebrationCtx.shadowBlur = 8;
+    celebrationCtx.fillRect(spark.x * W, spark.y * H, spark.size, spark.size * 3);
+  });
+  celebrationCtx.shadowBlur = 0;
+
+  if (now - lastFirework > 480 + Math.random() * 340) {
+    launchFirework();
+    lastFirework = now;
+  }
+  rockets = rockets.filter(rocket => {
+    rocket.previousY = rocket.y;
+    rocket.y -= rocket.speed;
+    celebrationCtx.strokeStyle = rocket.color;
+    celebrationCtx.lineWidth = 2;
+    celebrationCtx.beginPath();
+    celebrationCtx.moveTo(rocket.x, rocket.previousY + 18);
+    celebrationCtx.lineTo(rocket.x, rocket.y);
+    celebrationCtx.stroke();
+    if (rocket.y <= rocket.targetY) { explodeFirework(rocket); return false; }
+    return true;
+  });
+  fireworkBursts = fireworkBursts.filter(particle => {
+    particle.px = particle.x; particle.py = particle.y;
+    particle.x += particle.vx; particle.y += particle.vy;
+    particle.vx *= .985; particle.vy = particle.vy * .985 + .045;
+    particle.alpha -= particle.decay;
+    celebrationCtx.globalAlpha = Math.max(0, particle.alpha);
+    celebrationCtx.strokeStyle = particle.color;
+    celebrationCtx.lineWidth = 1.5;
+    celebrationCtx.beginPath();
+    celebrationCtx.moveTo(particle.px, particle.py);
+    celebrationCtx.lineTo(particle.x, particle.y);
+    celebrationCtx.stroke();
+    return particle.alpha > 0;
+  });
+  celebrationCtx.globalAlpha = 1;
+}
+function loop(now) {
+  if (matrixRunning) drawMatrix();
+  drawCelebration(now);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+/* =========================================================
+   2) MASQUE ANONYMOUS EN 0 / 1
+   ========================================================= */
+// Masque en art Braille (garde tel quel, pas de conversion en 0/1).
+const maskArt = [
+  "⠀⠀⠀⠀⠀⣀⣀⣀⣀⣠⣤⣤⣄⣀⣀⣀⣀⠀⠀⠀⠀⠀",
+  "⢀⣠⣶⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣶⣄⡀",
+  "⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷",
+  "⣿⣿⣿⡿⠛⠉⠉⠙⠿⣿⣿⣿⣿⠿⠋⠉⠉⠛⢿⣿⣿⣿",
+  "⣿⣿⣿⣶⣿⣿⣿⣦⠀⢘⣿⣿⡃⠀⣴⣿⣿⣿⣶⣿⣿⣿",
+  "⣿⣿⣿⣏⠉⠀⠈⣙⣿⣿⣿⣿⣿⣿⣋⠁⠀⠉⣹⣿⣿⣿",
+  "⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿",
+  "⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿",
+  "⢸⣿⣿⣎⠻⣿⣿⣿⣿⡿⠋⠙⢿⣿⣿⣿⣿⠟⣱⣿⣿⡇",
+  "⠀⢿⣿⣿⣧⠀⠉⠉⠉⠀⢀⡀⠀⠉⠉⠉⠀⣼⣿⣿⡿⠀",
+  "⠀⠈⢻⣿⣿⣷⣶⣶⣶⣶⣿⣿⣶⣶⣶⣶⣾⣿⣿⡟⠁⠀",
+  "⠀⠀⠀⠹⣿⣿⣿⣿⣿⣿⠉⠉⣿⣿⣿⣿⣿⣿⠏⠀⠀⠀",
+  "⠀⠀⠀⠀⠈⠻⣿⣿⣿⣿⠀⠀⣿⣿⣿⣿⠟⠁⠀⠀⠀⠀",
+  "⠀⠀⠀⠀⠀⠀⠀⠙⠻⢿⣦⣴⡿⠟⠋⠀⠀⠀⠀⠀⠀⠀",
+].join("\n");
+document.getElementById("maskArt").textContent = maskArt;
+
+/* =========================================================
+   3) TERMINAL D'INTRO : les commandes qui se tapent
+   ========================================================= */
+const terminal = document.getElementById("terminal");
+const birthday = document.getElementById("birthday");
+const mask     = document.getElementById("mask");
+const screen   = document.getElementById("screen");
+const dot      = document.getElementById("dot");
+
+// Script du terminal. type = ce qu'on "tape", puis 'out' = lignes affichees d'un coup.
+// classes possibles : "", "ok", "warn", "err"
+const bootScript = [
+  { type: "whoami" },
+  { out: [["root", "ok"]] },
+  { type: "nmap -sS -sV -p- 10.0.13.37" },
+  { out: [
+      ["Starting Nmap 7.94 ( https://nmap.org )", ""],
+      ["Nmap scan report for target.local (10.0.13.37)", ""],
+      ["PORT     STATE  SERVICE     VERSION", ""],
+      ["22/tcp   open   ssh         OpenSSH 8.9", ""],
+      ["80/tcp   open   http        nginx 1.24.0", ""],
+      ["3306/tcp open   mysql       MySQL 8.0.36", ""],
+      ["  -> 3 open ports found", "warn"],
+  ]},
+  { type: "hydra -l admin -P rockyou.txt ssh://10.0.13.37" },
+  { out: [
+      ["[DATA] attacking ssh://10.0.13.37:22", ""],
+      ["[22][ssh] login: admin   password: ******** ", "ok"],
+      ["1 valid password found", "ok"],
+  ]},
+  { type: "sqlmap -u \"http://10.0.13.37/login\" --dbs --batch" },
+  { out: [
+      ["[INFO] testing connection to the target URL", ""],
+      ["[INFO] the back-end DBMS is MySQL", ""],
+      ["[CRIT] parameter 'user' is vulnerable (SQLi)", "err"],
+      ["available databases [2]: birthday_db, secrets", "warn"],
+  ]},
+  { type: "cat /root/flag_birthday.txt" },
+  { loader: 3200 },
+  { granted: 2200 },
+];
+
+let caretEl = null;
+
+function newLine(text, cls) {
+  const div = document.createElement("div");
+  div.className = "line";
+  if (cls) div.innerHTML = '<span class="' + cls + '">' + text + '</span>';
+  else div.textContent = text;
+  terminal.appendChild(div);
+  terminal.scrollTop = terminal.scrollHeight;
+  return div;
+}
+
+function typeLine(cmd, done) {
+  const div = newLine("", null);
+  div.innerHTML = '<span class="prompt">root@birthday:~# </span>';
+  const textSpan = document.createElement("span");
+  div.appendChild(textSpan);
+  caretEl = document.createElement("span");
+  caretEl.className = "caret";
+  div.appendChild(caretEl);
+
+  let i = 0;
+  (function tick() {
+    if (i < cmd.length) {
+      textSpan.textContent += cmd[i++];
+      terminal.scrollTop = terminal.scrollHeight;
+      setTimeout(tick, TYPE_SPEED + Math.random() * 30);
+    } else {
+      if (caretEl) caretEl.remove();
+      setTimeout(done, LINE_PAUSE);
+    }
+  })();
+}
+
+function runLoader(duration, done) {
+  const loader = document.getElementById("loader");
+  const fill   = document.getElementById("loaderFill");
+  const pctEl  = document.getElementById("loaderPct");
+  loader.classList.add("show");
+
+  const start = performance.now();
+  (function step(now) {
+    let p = Math.min(1, (now - start) / duration);
+    // progression un peu saccadee facon "vrai" dechiffrage
+    const shown = Math.min(100, Math.floor(p * 100 + (p < 1 ? (Math.random() * 3 - 1.5) : 0)));
+    const val = Math.max(0, shown);
+    fill.style.width = val + "%";
+    pctEl.textContent = val + "%";
+    if (p < 1) {
+      requestAnimationFrame(step);
+    } else {
+      fill.style.width = "100%";
+      pctEl.textContent = "100%";
+      setTimeout(() => { loader.classList.remove("show"); done(); }, 450);
+    }
+  })(start);
+}
+
+function showGranted(duration, done) {
+  const granted = document.getElementById("granted");
+  granted.classList.add("show");
+  setTimeout(() => {
+    granted.classList.remove("show");
+    done();
+  }, duration);
+}
+
+function runBoot(idx) {
+  if (idx >= bootScript.length) {
+    setTimeout(startShow, 700);
+    return;
+  }
+  const step = bootScript[idx];
+  if (step.type) {
+    typeLine(step.type, () => runBoot(idx + 1));
+  } else if (step.loader) {
+    runLoader(step.loader, () => runBoot(idx + 1));
+  } else if (step.granted) {
+    showGranted(step.granted, () => runBoot(idx + 1));
+  } else if (step.out) {
+    step.out.forEach(([txt, cls]) => newLine(txt, cls));
+    terminal.scrollTop = terminal.scrollHeight;
+    setTimeout(() => runBoot(idx + 1), 500);
+  }
+}
+
+/* =========================================================
+   4) SEQUENCE PRINCIPALE (matrix -> anniv -> masque -> TV off)
+   ========================================================= */
+function startShow() {
+  // on fait disparaitre le terminal et demarrer la matrix
+  terminal.style.opacity = "0";
+  matrixRunning = true;
+  setTimeout(() => { terminal.style.display = "none"; }, 600);
+
+  // Etape 1 -> 2 : apparition du message
+  setTimeout(() => {
+    birthday.style.opacity = "1";
+    birthday.classList.add("reveal");
+    celebrating = true;
+    launchFirework();
+    setTimeout(launchFirework, 220);
+  }, T_CODE_ONLY);
+
+  // Etape 2 -> 3 : disparition message, apparition masque
+  setTimeout(() => {
+    birthday.style.opacity = "0";
+    celebrating = false;
+    mask.style.opacity = "1";
+  }, T_CODE_ONLY + T_BIRTHDAY);
+
+  // Etape 3 -> 4 : extinction facon TV
+  setTimeout(() => {
+    mask.style.opacity = "0";
+  }, T_CODE_ONLY + T_BIRTHDAY + T_MASK - 600);
+
+  setTimeout(() => {
+    matrixRunning = false;          // fige la matrix
+    screen.classList.add("tv-off"); // ecrase l'ecran
+    dot.classList.add("show");      // point blanc final
+  }, T_CODE_ONLY + T_BIRTHDAY + T_MASK);
+}
+
+setInterval(() => {
+  document.getElementById("hudClock").textContent =
+    new Date().toLocaleTimeString("fr-FR", { hour12: false }) + " // ENCRYPTED";
+}, 1000);
+
+// GO : on lance le terminal des le chargement
+runBoot(0);
+</script>
+</body>
+</html>
